@@ -2,17 +2,23 @@ import 'package:json_annotation/json_annotation.dart';
 
 part 'inference_result.g.dart';
 
-// Top-level safe parsing helpers to prevent runtime type-casting crashes
+// Malformed estimates must never turn into plausible zero-calorie meals.
 double _safeDouble(dynamic value) {
-  if (value == null) return 0.0;
-  if (value is num) return value.toDouble();
-  return double.tryParse(value.toString()) ?? 0.0;
+  final number = value is num
+      ? value.toDouble()
+      : double.tryParse(value.toString());
+  if (number == null || !number.isFinite || number < 0) {
+    throw const FormatException('Invalid nutrition estimate');
+  }
+  return number;
 }
 
 int _safeInt(dynamic value) {
-  if (value == null) return 0;
-  if (value is num) return value.toInt();
-  return int.tryParse(value.toString()) ?? 0;
+  final number = _safeDouble(value);
+  if (number != number.toInt()) {
+    throw const FormatException('Expected whole calories');
+  }
+  return number.toInt();
 }
 
 /// Represents the structured JSON response from the Gemini Vision
@@ -82,7 +88,11 @@ class InferenceResult {
       fatsGrams >= 0 &&
       confidenceScore >= 0.0 &&
       confidenceScore <= 1.0 &&
-      foodItemIdentified.isNotEmpty;
+      proteinsGrams.isFinite &&
+      carbohydratesGrams.isFinite &&
+      fatsGrams.isFinite &&
+      servingSizeEstimate.trim().isNotEmpty &&
+      foodItemIdentified.trim().isNotEmpty;
 
   @override
   String toString() =>

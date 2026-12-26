@@ -83,7 +83,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
       if (mounted) {
         setState(() {
           _isCameraError = true;
-          _cameraErrorMsg = 'Camera initialization failed: $e';
+          _cameraErrorMsg = 'Camera unavailable. Check app permissions.';
         });
       }
     }
@@ -135,7 +135,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen>
             .read(inferenceNotifierProvider.notifier)
             .analyzeAndLog(imageFile: File(photo.path), userId: userId);
       } catch (e) {
-        _showSnack('Failed to capture photo: $e', isError: true);
+        _showSnack('Could not capture photo. Please try again.', isError: true);
       }
     } else {
       // Camera not available — fall back to gallery picker
