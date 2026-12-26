@@ -1,3 +1,4 @@
+import '../models/nutrition_log.dart';
 import 'dart:io';
 
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -31,7 +32,7 @@ class AuthRepository {
     required String password,
     required String fullName,
   }) async {
-    _log.info('Signing up user: $email');
+    _log.info('Signing up user');
 
     final response = await _client.auth.signUp(
       email: email,
@@ -39,7 +40,7 @@ class AuthRepository {
       data: {'full_name': fullName},
     );
 
-    _log.info('Signup successful for: $email');
+    _log.info('Signup successful');
     return response;
   }
 
@@ -50,7 +51,7 @@ class AuthRepository {
     required String email,
     required String password,
   }) async {
-    _log.info('Signing in user: $email');
+    _log.info('Signing in user');
 
     final response = await _client.auth.signInWithPassword(
       email: email,
@@ -60,7 +61,7 @@ class AuthRepository {
     // Cache profile locally on successful login
     await _cacheCurrentProfile();
 
-    _log.info('Sign-in successful for: $email');
+    _log.info('Sign-in successful');
     return response;
   }
 
@@ -108,7 +109,7 @@ class AuthRepository {
       return null;
     }
 
-    _log.debug('Fetching profile for user: ${user.id}');
+    _log.debug('Fetching profile');
 
     final data = await _client
         .from('profiles')
@@ -117,7 +118,7 @@ class AuthRepository {
         .maybeSingle();
 
     if (data == null) {
-      _log.warning('No profile found for user: ${user.id}');
+      _log.warning('No profile found');
       return null;
     }
 
@@ -125,7 +126,7 @@ class AuthRepository {
     data['email'] = user.email ?? '';
 
     final profile = UserProfile.fromJson(data);
-    _log.debug('Profile fetched: ${profile.fullName}');
+    _log.debug('Profile fetched');
     return profile;
   }
 
@@ -136,7 +137,7 @@ class AuthRepository {
       throw AuthException('Cannot update profile — not authenticated');
     }
 
-    _log.info('Updating profile for user: ${user.id}');
+    _log.info('Updating profile');
 
     await _client
         .from('profiles')
@@ -156,7 +157,7 @@ class AuthRepository {
       throw AuthException('Cannot upload avatar — not authenticated');
     }
 
-    _log.info('Uploading avatar for user: ${user.id}');
+    _log.info('Uploading avatar');
 
     final file = File(localPath);
     final fileExt = localPath.split('.').last;
@@ -189,7 +190,7 @@ class AuthRepository {
     // Refresh local cache
     await _cacheCurrentProfile();
 
-    _log.info('Avatar uploaded successfully: $publicUrl');
+    _log.info('Avatar uploaded successfully');
     return publicUrl;
   }
 
@@ -199,24 +200,25 @@ class AuthRepository {
   Future<void> _cacheCurrentProfile() async {
     try {
       final profile = await getProfile();
-      if (profile != null) {
+      if (profile != null && profile.id == _client.auth.currentUser?.id) {
         final box = Hive.box<UserProfile>(HiveBoxes.userProfile);
         await box.put('current', profile);
         _log.debug('Profile cached locally');
       }
-    } catch (e) {
-      _log.warning('Failed to cache profile: $e');
+    } catch (_) {
+      _log.warning('Failed to cache profile');
     }
   }
 
   /// Clear all local Hive caches (called on sign-out).
   Future<void> _clearLocalCache() async {
     try {
+      await Hive.box<NutritionLog>(HiveBoxes.nutritionLogs).clear();
       await Hive.box<UserProfile>(HiveBoxes.userProfile).clear();
       await Hive.box(HiveBoxes.appSettings).clear();
       _log.debug('Local caches cleared');
-    } catch (e) {
-      _log.warning('Failed to clear local cache: $e');
+    } catch (_) {
+      _log.warning('Failed to clear local cache');
     }
   }
 }

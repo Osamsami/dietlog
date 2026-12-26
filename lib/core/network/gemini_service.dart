@@ -44,6 +44,9 @@ The JSON MUST match this exact schema:
   }) async {
     _log.info('Sending food image (${imageBytes.length} bytes) to Gemini');
 
+    if (imageBytes.isEmpty || imageBytes.length > 10 * 1024 * 1024) {
+      throw InferenceGuardrailException('Choose an image up to 10 MiB.');
+    }
     final base64Image = base64Encode(imageBytes);
 
     final requestBody = {
@@ -104,25 +107,17 @@ The JSON MUST match this exact schema:
       final result = _parseResponse(response.data);
 
       if (!result.isValid) {
-        _log.error('Inference result failed guardrail validation: $result');
+        _log.error('Inference result failed guardrail validation');
         throw InferenceGuardrailException(
-          'Inference response contains invalid values: $result',
+          'Inference response contains invalid values',
         );
       }
 
-      _log.info(
-        'Inference success: ${result.foodItemIdentified} (${result.confidenceScore} confidence)',
-      );
+      _log.info('Inference success');
       return result;
-    } on DioException catch (e) {
-      final dynamic responseData = e.response?.data;
-      final String googleError = responseData != null
-          ? responseData.toString()
-          : (e.message ?? 'Unknown Network Error');
-
-      _log.error('Gemini API request failed. Server response: $googleError');
-
-      throw InferenceNetworkException('Google API Error: $googleError');
+    } on DioException {
+      _log.error('Image analysis request failed');
+      throw InferenceNetworkException('Image analysis failed. Try again later.');
     }
   }
 
@@ -146,8 +141,8 @@ The JSON MUST match this exact schema:
       return InferenceResult.fromJson(jsonMap);
     } catch (e) {
       if (e is InferenceException) rethrow;
-      _log.error('Failed to parse Gemini response', e);
-      throw InferenceParseException('Could not parse Gemini response: $e');
+      _log.error('Failed to parse Gemini response');
+      throw InferenceParseException('Could not parse Gemini response');
     }
   }
 

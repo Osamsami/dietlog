@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/nutrition_log.dart';
 import '../../data/repositories/nutrition_log_repository.dart';
 import 'user_preferences_provider.dart';
+import 'auth_provider.dart';
 
 /// Provides the [NutritionLogRepository] singleton instance.
 /// Encapsulates all Supabase + Hive CRUD operations for nutrition logs.
 final nutritionLogRepositoryProvider = Provider<NutritionLogRepository>((ref) {
+  ref.watch(currentAuthUserIdProvider);
   return NutritionLogRepository();
 });
 

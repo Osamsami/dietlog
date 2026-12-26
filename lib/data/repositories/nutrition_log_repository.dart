@@ -1,3 +1,4 @@
+import '../../core/utils/ownership.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -16,6 +17,9 @@ final _log = AppLogger('NutritionLogRepository');
 class NutritionLogRepository {
   final SupabaseClient _client;
 
+  String get _owner =>
+      _client.auth.currentUser?.id ?? (throw StateError('Sign in first'));
+
   NutritionLogRepository({SupabaseClient? client})
     : _client = client ?? Supabase.instance.client;
 
@@ -27,8 +31,10 @@ class NutritionLogRepository {
 
   /// Insert a new nutrition log into Supabase and cache locally.
   Future<NutritionLog> addLog(NutritionLog log) async {
-    _log.info('Adding log: ${log.foodName} (${log.calories} kcal)');
+    _log.info('Adding log');
 
+    final owner = _owner;
+    if (!ownsRecord(owner, log.userId)) throw StateError('Invalid owner');
     final data = await _client
         .from('nutrition_logs')
         .insert(log.toJson()..remove('log_id')) // let DB generate UUID
@@ -37,10 +43,13 @@ class NutritionLogRepository {
 
     final inserted = NutritionLog.fromJson(data);
 
-    // Cache in Hive
+    if (_owner != owner || inserted.userId != owner) {
+      throw StateError('Session changed');
+    }
     await _cacheBox.put(inserted.logId, inserted);
-    _log.debug('Log cached locally: ${inserted.logId}');
+    _log.debug('Log cached locally');
 
+    if (_owner != owner) throw StateError('Session changed');
     return inserted;
   }
 
@@ -53,8 +62,9 @@ class NutritionLogRepository {
     DateTime? startDate,
     DateTime? endDate,
   }) async {
+    final owner = _owner;
     try {
-      var query = _client.from('nutrition_logs').select();
+      var query = _client.from('nutrition_logs').select().eq('user_id', owner);
 
       if (startDate != null) {
         query = query.gte(
@@ -74,13 +84,19 @@ class NutritionLogRepository {
 
       final logs = data.map((json) => NutritionLog.fromJson(json)).toList();
 
-      // Update local cache
+      if (owner != _owner || logs.any((log) => log.userId != owner)) {
+        throw StateError('Mismatched session');
+      }
       await _syncCache(logs);
 
-      _log.info('Fetched ${logs.length} logs from Supabase');
+      _log.info('Fetched');
+      if (owner != _owner) throw StateError('Session changed');
       return logs;
-    } catch (e) {
-      _log.warning('Failed to fetch from Supabase, using cache: $e');
+    } on StateError {
+      rethrow;
+    } catch (_) {
+      if (owner != _owner) throw StateError('Session changed');
+      _log.warning('Failed to fetch from Supabase, using cache');
       return _getCachedLogs(startDate: startDate, endDate: endDate);
     }
   }
@@ -107,13 +123,15 @@ class NutritionLogRepository {
 
   /// Delete a nutrition log by its ID from Supabase and local cache.
   Future<void> deleteLog(String logId) async {
-    _log.info('Deleting log: $logId');
+    _log.info('Deleting log');
 
-    await _client.from('nutrition_logs').delete().eq('log_id', logId);
+    await _client.from('nutrition_logs').delete().eq('user_id', _owner).eq('log_id', logId);
 
     // Remove from local cache
-    await _cacheBox.delete(logId);
-    _log.debug('Log removed from cache: $logId');
+    if (_cacheBox.get(logId)?.userId == _owner) {
+      await _cacheBox.delete(logId);
+    }
+    _log.debug('Log removed from cache');
   }
 
   // ── Aggregations ────────────────────────────────────────────────────────
@@ -150,14 +168,16 @@ class NutritionLogRepository {
   /// Sync Supabase results into the local Hive cache.
   Future<void> _syncCache(List<NutritionLog> logs) async {
     for (final log in logs) {
+      if (!ownsRecord(_owner, log.userId)) throw StateError('Session changed');
       await _cacheBox.put(log.logId, log);
     }
-    _log.debug('Synced ${logs.length} logs to local cache');
+    _log.debug('Synced');
   }
 
   /// Retrieve logs from the Hive cache, optionally filtered by date range.
   List<NutritionLog> _getCachedLogs({DateTime? startDate, DateTime? endDate}) {
-    var logs = _cacheBox.values.toList();
+    final owner = _owner;
+    var logs = _cacheBox.values.where((l) => ownsRecord(owner, l.userId)).toList();
 
     if (startDate != null) {
       logs = logs.where((l) => !l.loggedAt.isBefore(startDate)).toList();
@@ -169,7 +189,7 @@ class NutritionLogRepository {
     // Sort descending by logged_at
     logs.sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
 
-    _log.debug('Returned ${logs.length} cached logs');
+    _log.debug('Returned');
     return logs;
   }
 }

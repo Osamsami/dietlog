@@ -99,7 +99,7 @@ class Validators {
     if (value == null || value.trim().isEmpty) {
       return '$fieldName is required';
     }
-    final parsed = int.tryParse(value.trim());
+    final parsed = int.tryParse(value.trim(), radix: 10);
     if (parsed == null) {
       return '$fieldName must be a valid integer';
     }
@@ -115,7 +115,7 @@ class Validators {
       return '$fieldName is required';
     }
     final parsed = double.tryParse(value.trim());
-    if (parsed == null) {
+    if (parsed == null || !parsed.isFinite) {
       return '$fieldName must be a valid number';
     }
     if (parsed < 0) {

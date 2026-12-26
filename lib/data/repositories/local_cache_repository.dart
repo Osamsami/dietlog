@@ -1,3 +1,6 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/utils/ownership.dart';
+
 import 'package:hive_flutter/hive_flutter.dart';
 
 import '../../core/utils/logger.dart';
@@ -13,6 +16,11 @@ final _log = AppLogger('LocalCacheRepository');
 /// Used as a fallback data source when Supabase is unreachable and for
 /// instant UI rendering before network responses arrive.
 class LocalCacheRepository {
+  final String? Function() _activeUser;
+
+  LocalCacheRepository({String? Function()? activeUser})
+    : _activeUser = activeUser ?? (() => Supabase.instance.client.auth.currentUser?.id);
+
   // ── Nutrition Logs ──────────────────────────────────────────────────────
 
   /// Cache a list of nutrition logs to Hive.
@@ -20,51 +28,61 @@ class LocalCacheRepository {
     final box = Hive.box<NutritionLog>(HiveBoxes.nutritionLogs);
 
     for (final log in logs) {
+      if (!ownsRecord(_activeUser(), log.userId)) {
+        throw StateError('Invalid meal owner');
+      }
       await box.put(log.logId, log);
     }
 
-    _log.debug('Cached ${logs.length} nutrition logs');
+    _log.debug('Cached');
   }
 
-  /// Retrieve all cached nutrition logs.
+  /// Retrieve the active user's cached nutrition logs.
   List<NutritionLog> getCachedLogs() {
     final box = Hive.box<NutritionLog>(HiveBoxes.nutritionLogs);
-    final logs = box.values.toList();
+    final owner = _activeUser();
+    final logs = box.values.where((l) => ownsRecord(owner, l.userId)).toList();
 
     // Sort by loggedAt descending (most recent first)
     logs.sort((a, b) => b.loggedAt.compareTo(a.loggedAt));
 
-    _log.debug('Retrieved ${logs.length} cached logs');
+    _log.debug('Retrieved');
     return logs;
   }
 
   /// Remove a single cached log by ID.
   Future<void> removeCachedLog(String logId) async {
     final box = Hive.box<NutritionLog>(HiveBoxes.nutritionLogs);
-    await box.delete(logId);
-    _log.debug('Removed cached log: $logId');
+    final owner = _activeUser();
+    if (ownsRecord(owner, box.get(logId)?.userId)) await box.delete(logId);
+    _log.debug('Removed cached log');
   }
 
   /// Get the count of cached logs.
   int get cachedLogCount =>
-      Hive.box<NutritionLog>(HiveBoxes.nutritionLogs).length;
+      getCachedLogs().length;
 
   // ── User Profile ────────────────────────────────────────────────────────
 
   /// Cache the current user's profile.
   Future<void> cacheUserProfile(UserProfile profile) async {
     final box = Hive.box<UserProfile>(HiveBoxes.userProfile);
+    if (!ownsRecord(_activeUser(), profile.id)) {
+      throw StateError('Invalid profile owner');
+    }
     await box.put('current', profile);
-    _log.debug('User profile cached: ${profile.fullName}');
+    _log.debug('User profile cached');
   }
 
   /// Retrieve the cached user profile, or `null` if not cached.
   UserProfile? getCachedProfile() {
     final box = Hive.box<UserProfile>(HiveBoxes.userProfile);
     final profile = box.get('current');
+    final owner = _activeUser();
+    if (!ownsRecord(owner, profile?.id)) return null;
     _log.debug(
       profile != null
-          ? 'Cached profile found: ${profile.fullName}'
+          ? 'Cached profile found'
           : 'No cached profile found',
     );
     return profile;
@@ -76,7 +94,7 @@ class LocalCacheRepository {
   Future<void> saveSetting(String key, dynamic value) async {
     final box = Hive.box(HiveBoxes.appSettings);
     await box.put(key, value);
-    _log.debug('Setting saved: $key');
+    _log.debug('Setting saved');
   }
 
   /// Read a setting value from the app settings box.
@@ -103,8 +121,8 @@ class LocalCacheRepository {
 
   /// Get total cache size info (number of entries per box).
   Map<String, int> get cacheStats => {
-    'nutritionLogs': Hive.box<NutritionLog>(HiveBoxes.nutritionLogs).length,
-    'userProfile': Hive.box<UserProfile>(HiveBoxes.userProfile).length,
+    'nutritionLogs': getCachedLogs().length,
+    'userProfile': getCachedProfile() == null ? 0 : 1,
     'appSettings': Hive.box(HiveBoxes.appSettings).length,
   };
 }

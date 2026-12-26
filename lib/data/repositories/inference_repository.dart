@@ -40,26 +40,29 @@ class InferenceRepository {
     required File imageFile,
     required String userId,
   }) async {
-    _log.info('Starting inference pipeline for user: $userId');
+    _log.info('Starting inference pipeline');
 
     // ── 1. Read image bytes ─────────────────────────────────────────────
-    final Uint8List imageBytes = await imageFile.readAsBytes();
     final mimeType = _inferMimeType(imageFile.path);
-    _log.debug('Image loaded: ${imageBytes.length} bytes, type: $mimeType');
+    if (await imageFile.length() > 10 * 1024 * 1024) {
+      throw const FormatException('Image exceeds 10 MiB');
+    }
+    final Uint8List imageBytes = await imageFile.readAsBytes();
+    _log.debug('Image loaded');
 
     // ── 2. Run inference ────────────────────────────────────────────────
     final InferenceResult result = await _geminiService.analyzeFood(
       imageBytes,
       mimeType: mimeType,
     );
-    _log.info('Inference complete: ${result.foodItemIdentified}');
+    _log.info('Inference complete');
 
     // ── 3. Convert to NutritionLog ──────────────────────────────────────
     final log = _resultToLog(result, userId);
 
     // ── 4. Persist ──────────────────────────────────────────────────────
     final saved = await _nutritionLogRepository.addLog(log);
-    _log.info('Log persisted: ${saved.logId}');
+    _log.info('Log persisted');
 
     return saved;
   }
@@ -106,8 +109,9 @@ class InferenceRepository {
         return 'image/heic';
       case 'jpg':
       case 'jpeg':
-      default:
         return 'image/jpeg';
+      default:
+        throw const FormatException('Unsupported image type');
     }
   }
 }

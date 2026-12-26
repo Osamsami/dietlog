@@ -52,29 +52,12 @@ void main() {
       },
     );
 
-    test(
-      'Graceful fallback handling when expected fields are null or corrupted',
-      () {
-        final json = {
-          'food_item_identified': 'Unknown Food',
-          'confidence_score': null,
-          'calories_kcal': 'invalid_number',
-          'proteins_grams': null,
-          'carbohydrates_grams': 'not_a_double',
-          'fats_grams': null,
-          'serving_size_estimate': 'N/A',
-        };
-
-        final result = InferenceResult.fromJson(json);
-
-        expect(result.foodItemIdentified, 'Unknown Food');
-        expect(result.confidenceScore, 0.0);
-        expect(result.caloriesKcal, 0);
-        expect(result.proteinsGrams, 0.0);
-        expect(result.carbohydratesGrams, 0.0);
-        expect(result.fatsGrams, 0.0);
-        expect(result.servingSizeEstimate, 'N/A');
-      },
-    );
+    test('Rejects missing or invalid nutrition values', () {
+      expect(() => InferenceResult.fromJson({
+        'food_item_identified': 'Rice',
+        'serving_size_estimate': '1 bowl',
+        'calories_kcal': 'bad',
+      }), throwsFormatException);
+    });
   });
 }
